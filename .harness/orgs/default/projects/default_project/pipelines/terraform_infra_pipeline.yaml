@@ -1,5 +1,97 @@
 pipeline:
+  id: terraform_infra_pipeline
+  name: terraform-infra-pipeline
+  description: Apply or destroy AWS infrastructure with Terraform on Harness Cloud, with approval before destroy.
+  tags:
+    ai_generated: ""
+  inputs:
+    tf_action:
+      type: string
+      required: true
+      description: "Choose: apply or destroy"
+      enum: [apply, destroy]
+    ref:
+      type: string
+      required: true
+      default: master
+      description: Branch or tag to check out
+    aws_region:
+      type: string
+      required: true
+      default: us-east-1
+      description: AWS region
+    s3_bucket_name:
+      type: string
+      required: true
+      description: S3 bucket that stores the Terraform state
+  clone:
+    enabled: true
+    connector: connector_Github_391c
+    repo: arkocodes97/Harness-CI-CD-Zero-to-Hero
+    ref:
+      type: branch
+      name: ${{ inputs.ref }}
   stages:
-    - steps:
-        - run:
-            script: echo "hello world"
+  - id: terraform
+    name: terraform
+    description: Apply or destroy AWS infrastructure
+    runtime: cloud
+    platform:
+      os: linux
+      arch: amd64
+    env:
+      AWS_ACCESS_KEY_ID: ${{ secrets.getValue("aws_access_key_id") }}
+      AWS_SECRET_ACCESS_KEY: ${{ secrets.getValue("aws_secret_access_key") }}
+      AWS_DEFAULT_REGION: ${{ inputs.aws_region }}
+    steps:
+    - id: tf_init
+      name: Terraform Init
+      run:
+        script: |-
+          echo "=== Terraform Init ==="
+          cd Episode-03/terraform-project
+          terraform init -input=false \
+            -backend-config="bucket=${{ inputs.s3_bucket_name }}" \
+            -backend-config="key=harness-demo/terraform.tfstate" \
+            -backend-config="region=${{ inputs.aws_region }}"
+          echo "=== Init Done! ==="
+    - id: tf_plan
+      name: Terraform Plan
+      run:
+        script: |-
+          echo "=== Terraform Plan (action: ${{ inputs.tf_action }}) ==="
+          cd Episode-03/terraform-project
+          if [ "${{ inputs.tf_action }}" = "destroy" ]; then
+            terraform plan -destroy -input=false -no-color -out=tfplan
+          else
+            terraform plan -input=false -no-color -out=tfplan
+          fi
+          echo "=== Plan Done! ==="
+    - id: approve_destroy
+      name: Approve Destroy
+      if: ${{ inputs.tf_action == "destroy" }}
+      approval:
+        uses: harness
+        with:
+          timeout: 1d
+          groups: [_project_all_users]
+          min-approvers: 1
+    - id: tf_execute
+      name: Terraform Execute
+      run:
+        script: |-
+          echo "=== Terraform ${{ inputs.tf_action }} ==="
+          cd Episode-03/terraform-project
+          terraform apply -input=false -no-color -auto-approve tfplan
+          if [ "${{ inputs.tf_action }}" = "destroy" ]; then
+            echo ""
+            echo "========================================="
+            echo "  DESTROYED! All resources deleted."
+            echo "========================================="
+          else
+            echo ""
+            echo "========================================="
+            echo "  CREATED!"
+            terraform output
+            echo "========================================="
+          fi
