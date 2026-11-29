@@ -1,0 +1,67 @@
+version: 1
+name: inputSet_82b6
+identifier: inputSet_82b6
+inputs:
+  tf_action: apply
+  ref: master
+  aws_region: us-east-1
+  s3_bucket_name: harness-terraform-project1
+  overlay:
+    id: terraform_infra_pipeline
+    name: terraform-infra-pipeline
+    description: Apply or destroy AWS infrastructure with Terraform on Harness
+      Cloud, with approval before destroy.
+    tags:
+      ai_generated: ""
+    inputs:
+      tf_action:
+        type: string
+        required: true
+        description: "Choose: apply or destroy"
+        enum:
+          - apply
+          - destroy
+      ref:
+        type: string
+        required: true
+        default: master
+        description: Branch or tag to check out
+      aws_region:
+        type: string
+        required: true
+        default: us-east-1
+        description: AWS region
+      s3_bucket_name:
+        type: string
+        required: true
+        description: S3 bucket that stores the Terraform state
+    clone:
+      enabled: true
+      connector: connector_Github_391c
+      repo: arkocodes97/Harness-CI-CD-Zero-to-Hero
+      ref:
+        type: branch
+        name: ${{ inputs.ref }}
+    stages:
+      - id: terraform
+        name: terraform
+        description: Apply or destroy AWS infrastructure
+        runtime: cloud
+        platform:
+          os: linux
+          arch: amd64
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.getValue("aws_access_key_id") }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.getValue("aws_secret_access_key") }}
+          AWS_DEFAULT_REGION: ${{ inputs.aws_region }}
+        steps:
+          - id: approve_destroy
+            name: Approve Destroy
+            if: ${{ inputs.tf_action == "destroy" }}
+            approval:
+              uses: harness
+              with:
+                timeout: 1d
+                groups:
+                  - _project_all_users
+                min-approvers: 1
