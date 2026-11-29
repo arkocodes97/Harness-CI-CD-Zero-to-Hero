@@ -73,9 +73,12 @@ pipeline:
       approval:
         uses: harness
         with:
-          timeout: 1d
-          groups: [_project_all_users]
-          min-approvers: 1
+          approvers-min-count: 1
+          auto-approve: false
+          block-executor: false
+          user-groups:
+            - _project_all_users
+      timeout: 1d
     - id: tf_execute
       name: Terraform Execute
       run:
