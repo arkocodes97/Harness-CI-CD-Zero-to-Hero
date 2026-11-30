@@ -71,7 +71,7 @@ pipeline:
           run:
             script: |-
               cd Episode-05/node-project
-              npx eslint src/ --no-eslintrc --rule '{"no-unused-vars":"warn"}'
+              npx eslint src/ --no-eslintrc --env es2021,node,jest --parser-options=ecmaVersion:2021 --rule '{"no-unused-vars":"warn"}'
         - id: unit_tests
           name: Unit Tests
           run-test:
