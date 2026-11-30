@@ -1,7 +1,8 @@
 pipeline:
   id: devsecops_pipeline
   name: devsecops-pipeline
-  description: Advanced CI and DevSecOps pipeline with matrix tests, security scans and an Amazon ECR push.
+  description: Advanced CI and DevSecOps pipeline with matrix tests, security
+    scans and an Amazon ECR push.
   tags:
     ai_generated: ""
   inputs:
@@ -21,178 +22,185 @@ pipeline:
       type: branch
       name: ${{ inputs.ref }}
   stages:
-  - id: matrix_test
-    name: matrix-test
-    description: Test the app on Node 18, 20 and 22 in parallel
-    runtime: cloud
-    platform:
-      os: linux
-      arch: amd64
-    strategy:
-      matrix:
-        node_version: ["18-alpine", "20-alpine", "22-alpine"]
-      max-parallel: 3
-    steps:
-    - id: matrix_node_test
-      name: Test on Multiple Node Versions
-      run:
-        container:
-          image: node:${{ matrix.node_version }}
-        script: |-
-          echo "=== Testing on Node ${{ matrix.node_version }} ==="
-          node --version
-          cp -r Episode-05/node-project /tmp/test-project
-          cd /tmp/test-project
-          rm -rf node_modules package-lock.json
-          npm install
-          node node_modules/.bin/jest --forceExit
-  - id: build_and_test
-    name: build-and-test
-    description: Install, lint, test, secret scan and code quality with npm caching
-    runtime: cloud
-    platform:
-      os: linux
-      arch: amd64
-    cache:
-      enabled: true
-      paths:
-        - Episode-05/node-project/node_modules
-    steps:
-    - id: install_deps
-      name: Install Dependencies
-      run:
-        script: |-
-          cd Episode-05/node-project
-          npm install
-    - parallel:
-        steps:
-        - id: lint_check
-          name: Lint Check
+    - id: matrix_test
+      name: matrix-test
+      description: Test the app on Node 18, 20 and 22 in parallel
+      runtime: cloud
+      platform:
+        os: linux
+        arch: amd64
+      strategy:
+        matrix:
+          node_version: [ "18-alpine", "20-alpine", "22-alpine" ]
+        max-parallel: 3
+      steps:
+        - id: matrix_node_test
+          name: Test on Multiple Node Versions
+          run:
+            container:
+              image: node:${{ matrix.node_version }}
+            script: |-
+              echo "=== Testing on Node ${{ matrix.node_version }} ==="
+              node --version
+              cp -r Episode-05/node-project /tmp/test-project
+              cd /tmp/test-project
+              rm -rf node_modules package-lock.json
+              npm install
+              node node_modules/.bin/jest --forceExit
+    - id: build_and_test
+      name: build-and-test
+      description: Install, lint, test, secret scan and code quality with npm caching
+      runtime: cloud
+      platform:
+        os: linux
+        arch: amd64
+      cache:
+        enabled: true
+        paths:
+          - Episode-05/node-project/node_modules
+      steps:
+        - id: install_deps
+          name: Install Dependencies
           run:
             script: |-
               cd Episode-05/node-project
-              npx eslint src/ --no-eslintrc --env es2021,node,jest --parser-options=ecmaVersion:2021 --rule '{"no-unused-vars":"warn"}'
-        - id: unit_tests
-          name: Unit Tests
-          run-test:
+              npm install
+        - parallel:
+            steps:
+              - id: lint_check
+                name: Lint Check
+                run:
+                  script: |-
+                    cd Episode-05/node-project
+                    npx eslint src/ --no-eslintrc --env es2021,node,jest --parser-options=ecmaVersion:2021 --rule '{"no-unused-vars":"warn"}'
+              - id: unit_tests
+                name: Unit Tests
+                run-test:
+                  script: |-
+                    cd Episode-05/node-project
+                    npx jest --coverage --forceExit
+                  intelligence:
+                    disabled: false
+              - id: gitleaks_scan
+                name: Gitleaks Scan
+                run:
+                  container:
+                    image: zricethezav/gitleaks:latest
+                  script: gitleaks detect --source=/harness --no-git --verbose --exit-code 1
+              - id: sonarqube_scan
+                name: SonarQube Scan
+                run:
+                  container:
+                    image: sonarsource/sonar-scanner-cli:latest
+                  env:
+                    SONAR_TOKEN: ${{ secrets.get("sonar_token") }}
+                    SONAR_HOST_URL: ${{ variables.sonar_host_url }}
+                    SONAR_USER_HOME: /tmp/.sonar
+                  script: "cd Episode-05/node-project\r
+
+                    echo $SONAR_HOST_URL\r
+
+                    sonar-scanner \\\r
+
+                    \  -Dsonar.projectKey=harness-devsecops-app \\\r
+
+                    \  -Dsonar.host.url=$SONAR_HOST_URL \\\r
+
+                    \  -Dsonar.token=$SONAR_TOKEN"
+    - id: security_scan
+      name: security-scan
+      description: Docker image vulnerability scan and dependency audit
+      runtime: cloud
+      platform:
+        os: linux
+        arch: amd64
+      steps:
+        - id: build_image
+          name: Build Docker Image
+          run:
             script: |-
               cd Episode-05/node-project
-              npx jest --coverage --forceExit
-            intelligence:
-              disabled: false
-        - id: gitleaks_scan
-          name: Gitleaks Scan
+              docker build -t devsecops-app:scan .
+        - parallel:
+            steps:
+              - id: trivy_scan
+                name: Trivy Image Scan
+                run:
+                  script: |-
+                    docker run --rm \
+                      -v /var/run/docker.sock:/var/run/docker.sock \
+                      aquasec/trivy:latest image \
+                      --severity CRITICAL --exit-code 1 --no-progress \
+                      devsecops-app:scan
+              - id: owasp_check
+                name: OWASP Dependency Check
+                run:
+                  script: |-
+                    cd Episode-05/node-project
+                    npm audit --audit-level=critical
+    - id: push_images
+      name: push-to-ecr
+      description: Push verified image to Amazon ECR
+      runtime: cloud
+      platform:
+        os: linux
+        arch: amd64
+      steps:
+        - id: create_ecr
+          name: Create ECR Repo
           run:
             container:
-              image: zricethezav/gitleaks:latest
-            script: gitleaks detect --source=/harness --no-git --verbose --exit-code 1
-        - id: sonarqube_scan
-          name: SonarQube Scan
-          run:
-            container:
-              image: sonarsource/sonar-scanner-cli:latest
+              image: amazon/aws-cli:latest
             env:
-              SONAR_TOKEN: ${{ secrets.get("sonar_token") }}
-              SONAR_HOST_URL: ${{ variables.sonar_host_url }}
-              SONAR_USER_HOME: /tmp/.sonar
-            script: |-
-              cd Episode-05/node-project
-              sonar-scanner \
-                -Dsonar.projectKey=harness-devsecops-app \
-                -Dsonar.host.url=$SONAR_HOST_URL \
-                -Dsonar.token=$SONAR_TOKEN
-  - id: security_scan
-    name: security-scan
-    description: Docker image vulnerability scan and dependency audit
-    runtime: cloud
-    platform:
-      os: linux
-      arch: amd64
-    steps:
-    - id: build_image
-      name: Build Docker Image
-      run:
-        script: |-
-          cd Episode-05/node-project
-          docker build -t devsecops-app:scan .
-    - parallel:
-        steps:
-        - id: trivy_scan
-          name: Trivy Image Scan
+              AWS_ACCESS_KEY_ID: ${{ secrets.get("aws_access_key_id") }}
+              AWS_SECRET_ACCESS_KEY: ${{ secrets.get("aws_secret_access_key") }}
+              AWS_DEFAULT_REGION: us-east-1
+            script: aws ecr create-repository --repository-name devsecops-app --region
+              us-east-1 2>/dev/null || echo "Repository already exists"
+        - id: push_ecr
+          name: Push to ECR
+          build:
+            uses: buildAndPushToECR
+            with:
+              connector: account.aws_account
+              account: ${{ variables.aws_account_id }}
+              region: us-east-1
+              image_name: devsecops-app
+              tags:
+                - ${{ inputs.image_tag }}
+                - latest
+              dockerfile: Dockerfile
+              context: Episode-05/node-project
+    - id: approval_cleanup
+      name: approval-cleanup
+      description: Approve before deleting images
+      steps:
+        - id: approve_cleanup
+          name: Approve Cleanup
+          approval:
+            uses: harness
+            with:
+              timeout: 1d
+              groups: [ _project_all_users ]
+              min-approvers: 1
+    - id: cleanup_ecr
+      name: cleanup-ecr
+      description: Delete ECR repo
+      runtime: cloud
+      platform:
+        os: linux
+        arch: amd64
+      clone:
+        enabled: false
+      steps:
+        - id: delete_ecr
+          name: Delete ECR
           run:
-            script: |-
-              docker run --rm \
-                -v /var/run/docker.sock:/var/run/docker.sock \
-                aquasec/trivy:latest image \
-                --severity CRITICAL --exit-code 1 --no-progress \
-                devsecops-app:scan
-        - id: owasp_check
-          name: OWASP Dependency Check
-          run:
-            script: |-
-              cd Episode-05/node-project
-              npm audit --audit-level=critical
-  - id: push_images
-    name: push-to-ecr
-    description: Push verified image to Amazon ECR
-    runtime: cloud
-    platform:
-      os: linux
-      arch: amd64
-    steps:
-    - id: create_ecr
-      name: Create ECR Repo
-      run:
-        container:
-          image: amazon/aws-cli:latest
-        env:
-          AWS_ACCESS_KEY_ID: ${{ secrets.get("aws_access_key_id") }}
-          AWS_SECRET_ACCESS_KEY: ${{ secrets.get("aws_secret_access_key") }}
-          AWS_DEFAULT_REGION: us-east-1
-        script: aws ecr create-repository --repository-name devsecops-app --region us-east-1 2>/dev/null || echo "Repository already exists"
-    - id: push_ecr
-      name: Push to ECR
-      build:
-        uses: buildAndPushToECR
-        with:
-          connector: account.aws_account
-          account: ${{ variables.aws_account_id }}
-          region: us-east-1
-          image_name: devsecops-app
-          tags:
-            - ${{ inputs.image_tag }}
-            - latest
-          dockerfile: Dockerfile
-          context: Episode-05/node-project
-  - id: approval_cleanup
-    name: approval-cleanup
-    description: Approve before deleting images
-    steps:
-    - id: approve_cleanup
-      name: Approve Cleanup
-      approval:
-        uses: harness
-        with:
-          timeout: 1d
-          groups: [_project_all_users]
-          min-approvers: 1
-  - id: cleanup_ecr
-    name: cleanup-ecr
-    description: Delete ECR repo
-    runtime: cloud
-    platform:
-      os: linux
-      arch: amd64
-    clone:
-      enabled: false
-    steps:
-    - id: delete_ecr
-      name: Delete ECR
-      run:
-        container:
-          image: amazon/aws-cli:latest
-        env:
-          AWS_ACCESS_KEY_ID: ${{ secrets.get("aws_access_key_id") }}
-          AWS_SECRET_ACCESS_KEY: ${{ secrets.get("aws_secret_access_key") }}
-          AWS_DEFAULT_REGION: us-east-1
-        script: aws ecr delete-repository --repository-name devsecops-app --force --region us-east-1
+            container:
+              image: amazon/aws-cli:latest
+            env:
+              AWS_ACCESS_KEY_ID: ${{ secrets.get("aws_access_key_id") }}
+              AWS_SECRET_ACCESS_KEY: ${{ secrets.get("aws_secret_access_key") }}
+              AWS_DEFAULT_REGION: us-east-1
+            script: aws ecr delete-repository --repository-name devsecops-app --force
+              --region us-east-1
