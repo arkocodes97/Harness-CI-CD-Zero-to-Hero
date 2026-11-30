@@ -107,6 +107,7 @@ pipeline:
                     \  -Dsonar.host.url=$SONAR_HOST_URL \\\r
 
                     \  -Dsonar.token=$SONAR_TOKEN"
+                  shell: sh
     - id: security_scan
       name: security-scan
       description: Docker image vulnerability scan and dependency audit
