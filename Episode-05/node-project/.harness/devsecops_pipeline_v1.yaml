@@ -93,7 +93,7 @@ pipeline:
                   container:
                     image: sonarsource/sonar-scanner-cli:latest
                   env:
-                    SONAR_TOKEN: ${{ secrets.get("sonar_token") }}
+                    SONAR_TOKEN: <+secrets.getValue("sonar_token")>
                     SONAR_HOST_URL: http://54.242.107.114:9000
                     SONAR_USER_HOME: /tmp/.sonar
                   script: "cd Episode-05/node-project\r
