@@ -96,16 +96,7 @@ pipeline:
                     SONAR_TOKEN: <+secrets.getValue("sonar_token")>
                     SONAR_HOST_URL: http://54.242.107.114:9000
                     SONAR_USER_HOME: /tmp/.sonar
-                  script: "cd Episode-05/node-project\r
-
-                    \r
-
-                    echo \"HOST=$SONAR_HOST_URL\"\r
-
-                    env | grep SONAR\r
-
-                    sonar-scanner -X -Dsonar.projectKey=harness-devsecops-app
-                    -Dsonar.host.url=$SONAR_HOST_URL -Dsonar.token=$SONAR_TOKEN"
+                  script: "cd Episode-05/node-project\r\n\r\necho \"HOST=$SONAR_HOST_URL\"\r\nenv | grep SONAR\r\nsonar-scanner -X -Dsonar.projectKey=harness-devsecops-app -Dsonar.host.url=$SONAR_HOST_URL -Dsonar.token=$SONAR_TOKEN"
                   shell: sh
     - id: security_scan
       name: security-scan
@@ -137,6 +128,7 @@ pipeline:
                 run:
                   script: |-
                     cd Episode-05/node-project
+                    npm install --package-lock-only --ignore-scripts
                     npm audit --audit-level=critical
     - id: push_images
       name: push-to-ecr
